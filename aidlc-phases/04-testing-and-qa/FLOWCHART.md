@@ -63,7 +63,7 @@ The phase is split into nine per-step flowcharts so each can be navigated, embed
 
 ## Step 0: One-Time Setup
 
-Phase 4 adds no new MCP server. The Linear MCP connection from Phase 1 (with Phase 3's widened scopes) is the only integration this phase needs, because bugs are filed by people rather than by an automated error feed. Step 0 therefore confirms the carry-over, widens Claude Code's Linear tool permissions to cover Resolved/Done transitions and regression-test sub-issues, then creates the Phase 4 labels and the Bug Triage saved view that Step 7 runs on.
+Phase 4 adds no new MCP server. The Linear MCP connection from Phase 1 (with Phase 3's widened scopes) is the only integration this phase needs, because bugs are filed by people rather than by an automated error feed. Step 0 therefore confirms the carry-over, widens Claude Code's Linear tool permissions to cover Resolved/Done transitions and regression-test sub-issues, creates the Phase 4 labels and the Bug Triage saved view that Step 7 runs on, and finally installs the phase's two subagents and two skills into `.claude/` — the only install in this Step 0, and an in-repo one.
 
 ```mermaid
 flowchart TD
@@ -79,9 +79,12 @@ flowchart TD
     S0_LABELS --> S0_VIEW
 
     S0_VIEW[QA Lead - Bug Triage saved view<br/>filter state = Triage<br/>confirm Triage Intelligence is on for the team<br/>👤 QA Lead + 🤖 Triage Intelligence]
-    S0_VIEW --> S0_VERIFY
+    S0_VIEW --> S0_INSTALL
 
-    S0_VERIFY{Verification checklist:<br/>linear connected and smoke-tested,<br/>tool permissions widened,<br/>Phase 4 labels created,<br/>Bug Triage view live,<br/>Triage Intelligence on,<br/>audit logs on?}
+    S0_INSTALL[Install the Phase 4 testing artifacts<br/>subagents copied as files into .claude/agents/<br/>e2e-and-coverage-engineer + load-test-engineer<br/>skills copied as folders with cp -r into .claude/skills/<br/>author-test-plan + reproduce-and-diagnose-bug<br/>install both directories together -<br/>author-test-plan names e2e-and-coverage-engineer by slug<br/>last, because the fills name the labels created above<br/>👤 QA Lead fills placeholders and commits]
+    S0_INSTALL --> S0_VERIFY
+
+    S0_VERIFY{Verification checklist:<br/>linear connected and smoke-tested,<br/>tool permissions widened,<br/>Phase 4 labels created,<br/>Bug Triage view live,<br/>Triage Intelligence on,<br/>4 artifacts installed - PERF_TEST_ENV<br/>is the performance-matched env<br/>and load-test-engineer returned PASS WITHHELD,<br/>audit logs on?}
 
     S0_VERIFY -- No --> S0_MCP
     S0_VERIFY -- Yes --> S0_END([Setup complete<br/>Ready for Step 1: Test Plan Creation])
@@ -92,6 +95,7 @@ flowchart TD
     style S0_PERM fill:#5C2E8A,color:#fff
     style S0_LABELS fill:#5C2E8A,color:#fff
     style S0_VIEW fill:#5C2E8A,color:#fff
+    style S0_INSTALL fill:#5C2E8A,color:#fff
 ```
 
 ---
