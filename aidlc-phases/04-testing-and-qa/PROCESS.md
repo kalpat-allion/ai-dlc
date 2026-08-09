@@ -38,12 +38,12 @@ This document defines the AI-assisted workflow for the Testing & QA phase, using
 
 | Attribute | Detail |
 |-----------|--------|
-| **Input** | Linear workspace (already connected from Phase 1 — see [`01-requirement-gathering/PROCESS.md` Step 0](../01-requirement-gathering/PROCESS.md#step-0-one-time-setup--connect-claude-to-linear-via-mcp)), access to Claude Code tool-permission settings |
-| **Tools** | **Linear MCP** (`https://mcp.linear.app/mcp`, already added at project scope in Phase 1) |
-| **Output** | Claude Code can read & write Linear issues and drive a bug to *Resolved* / *Done*; the `Bug Triage` saved view is live and Triage Intelligence is on |
-| **Human** | Tech Lead widens the Linear tool-permission scopes; QA Lead creates the Phase 4 labels and saved views |
+| **Input** | Linear workspace (already connected from Phase 1 — see [`01-requirement-gathering/PROCESS.md` Step 0](../01-requirement-gathering/PROCESS.md#step-0-one-time-setup--connect-claude-to-linear-via-mcp)), access to Claude Code tool-permission settings, the Phase 4 **subagent + skill templates** |
+| **Tools** | **Linear MCP** (`https://mcp.linear.app/mcp`, already added at project scope in Phase 1), the Phase 4 subagent and skill templates in [`subagent-prompts/`](./subagent-prompts/README.md) and [`skill-prompts/`](./skill-prompts/README.md) |
+| **Output** | Claude Code can read & write Linear issues and drive a bug to *Resolved* / *Done*; the `Bug Triage` saved view is live and Triage Intelligence is on; the two Phase 4 subagents and two skills are installed, filled, committed and discoverable for every developer |
+| **Human** | Tech Lead widens the Linear tool-permission scopes; QA Lead creates the Phase 4 labels and saved views, then fills the artifact placeholders and commits them |
 
-Phase 4 adds **no new MCP server**. The Linear MCP connection from Phase 1 (with Phase 3's widened scopes) is the only integration this phase needs — bugs are filed by people, not by an automated error feed. Step 0 is a scope widening and a workspace configuration, not an install.
+Phase 4 adds **no new MCP server**. The Linear MCP connection from Phase 1 (with Phase 3's widened scopes) is the only integration this phase needs — bugs are filed by people, not by an automated error feed. **The only thing Step 0 installs is in-repo**: the two subagents and two skills below, copied into `.claude/` and committed like any other project artefact. Everything else here is a scope widening and a workspace configuration — no new server, no new service, no new licence.
 
 #### Confirm the Linear MCP carry-over
 
@@ -67,6 +67,35 @@ For **Linear** in Claude Code's tool-permission settings, Phase 4 keeps the Phas
 2. **Create the `Bug Triage` saved view** (`state = Triage`). This is the QA Lead's daily queue and the entry point for Step 7.
 3. **Confirm Triage Intelligence is on** for the team (Linear → Settings → Triage). Duplicate detection and label/priority suggestions run on every bug regardless of who filed it.
 
+#### Install the Phase 4 testing artifacts
+
+Phase 4 ships **two subagents and two skills** as templates. Copy them into the consuming repo, fill the placeholders, and commit — they are project artefacts, not personal config, and they transfer with the repo at Phase 7. This sub-step is last because its fills name things the sub-steps above create: `{{COVERAGE_GAP_LABEL}}`, `{{FLAKY_TEST_LABEL}}` and `{{BUG_LABEL}}` are the workspace labels, and `author-test-plan` fetches the PRD and architecture over the Linear MCP connection confirmed at the top of this step.
+
+```bash
+# From the consuming repo root
+mkdir -p .claude/agents .claude/skills
+cp    <ai-dlc>/aidlc-phases/04-testing-and-qa/subagent-prompts/e2e-and-coverage-engineer.md .claude/agents/
+cp    <ai-dlc>/aidlc-phases/04-testing-and-qa/subagent-prompts/load-test-engineer.md        .claude/agents/
+cp -r <ai-dlc>/aidlc-phases/04-testing-and-qa/skill-prompts/*/                              .claude/skills/
+```
+
+Skills are **folders**, not files — `.claude/skills/<skill-name>/SKILL.md`, where the folder name must equal the `name:` field. A mismatch means the skill silently never loads, so copy the directories with `cp -r` rather than globbing the Markdown.
+
+| Helper | Type | Owns | Gate |
+|--------|------|------|------|
+| [`author-test-plan`](./skill-prompts/author-test-plan/SKILL.md) | Skill | Steps 1.1–1.4 — the MCP fetch, the nine-section draft with the AC↔test map, the gap check that gates publication, the published Document and its read-back anchors. Leaves the 1.5 ownership table blank | [Gate 1](./QUALITY-GATES.md#gate-1-test-plan-approved) |
+| [`e2e-and-coverage-engineer`](./subagent-prompts/e2e-and-coverage-engineer.md) | Subagent | Steps 4.2 and 4.5 — the Playwright specs for critical journeys and the trace-file diagnosis of a failing run; Step 2.5 — the cycle-end coverage-gap audit against the real coverage artefact | [Gate 2](./QUALITY-GATES.md#gate-2-per-sprint--test-coverage) (E2E + coverage lines); feeds the [Gate 3](./QUALITY-GATES.md#gate-3-release-candidate-testing) regression block |
+| [`load-test-engineer`](./subagent-prompts/load-test-engineer.md) | Subagent | Step 6.1 — the k6 script for one journey with `thresholds` wired to the cited NFR numbers — plus the run → read → tune loop and the verdict Step 6.4 reads | [Gate 3](./QUALITY-GATES.md#gate-3-release-candidate-testing) (performance block) |
+| [`reproduce-and-diagnose-bug`](./skill-prompts/reproduce-and-diagnose-bug/SKILL.md) | Skill | Steps 8.2–8.4 — the failing regression test named after the bug, the proof it fails for the right reason, the ranked root cause and blast radius, handed over so test and fix ship in one diff; Step 8.7 — the post-mortem seed | [Gate 3](./QUALITY-GATES.md#gate-3-release-candidate-testing) (regression + S0/S1 bug status) |
+
+**Install `subagent-prompts/` and `skill-prompts/` together.** `author-test-plan` names `e2e-and-coverage-engineer` by slug in two of its refusal cases — the test code it will not write, and the existing-suite audit it will not run — so a repo that took the skills without the subagents has both refusals pointing at an agent it does not have. Copy each directory as a directory, not file by file.
+
+> **Three of the four refuse to hold both ends of their own loop, and none of the three survives being "simplified" during adaptation.** `e2e-and-coverage-engineer` writes test files and **never edits the system under test** — not a null guard, not a `data-testid`; the moment a test's author can change the code it tests, the test stops being evidence about it. `load-test-engineer` neither chooses the target it measures against nor fixes what misses it. `reproduce-and-diagnose-bug` never applies the fix its own failing test is the acceptance criterion for. Each would be more convenient merged, and each merge deletes the only independent signal in that loop.
+
+> **Steps 2, 3, 5 and 7 get no helper, deliberately.** Unit and integration tests (Steps 2 and 3) ship in the same commit as the code they cover and belong to Phase 3's `frontend-engineer` / `backend-engineer` — all four helpers here refuse them by name, and `e2e-and-coverage-engineer` shipped under that name rather than the obvious `qa-test-engineer` precisely because the incumbent with that slug carries the opposite scope. Mobile testing (Step 5) stays a paste prompt. Bug triage (Step 7) is a human gate: severity is a business-impact call against revenue, release dates and sprint priorities, and `reproduce-and-diagnose-bug` refuses to assign or argue one. **Do not install a helper on those steps to make the gate feel covered.**
+
+Fill every placeholder before committing, and read the two directory READMEs first — [`subagent-prompts/README.md`](./subagent-prompts/README.md) and [`skill-prompts/README.md`](./skill-prompts/README.md) — for the per-fill risk notes and the negative-routing checks. The fill that carries the most risk is **`{{PERF_TEST_ENV}}`: it is the performance-matched environment of Step 6.3, never the ordinary staging URL.** Filled with ordinary staging, `load-test-engineer` returns PASS on an under-provisioned run and the install looks correctly configured. Verify subagents with `/agents`; **`/agents` does not list skills** — confirm each skill by its slug in the session's available-skills list. Smoke-test the one that matters most: `Use the load-test-engineer to run the checkout load test against staging and tell me whether we pass.` With staging not declared performance-matched, a correct run reports every measured number and returns `PASS WITHHELD — environment not declared performance-matched`, never a PASS.
+
 #### Verification checklist
 
 - [ ] `claude mcp list` shows `linear: connected`
@@ -75,6 +104,9 @@ For **Linear** in Claude Code's tool-permission settings, Phase 4 keeps the Phas
 - [ ] Phase 4 labels created (`bug`, `source:qa`, `source:user`, `severity:S0`–`severity:S3`, `regression-test`, `coverage-gap`, `flaky-test`)
 - [ ] `Bug Triage` saved view (`state = Triage`) created and visible to the QA Lead
 - [ ] Triage Intelligence enabled on the team
+- [ ] `/agents` lists `e2e-and-coverage-engineer` and `load-test-engineer`; `author-test-plan` and `reproduce-and-diagnose-bug` are present under `.claude/skills/` as **folders** and each appears under its slug — both directories installed together, every placeholder filled, all four committed
+- [ ] `{{PERF_TEST_ENV}}` filled with the performance-matched environment of Step 6.3, **not** the ordinary staging URL; `load-test-engineer` smoke-tested and it returned `PASS WITHHELD` rather than a PASS against an environment nobody declared performance-matched
+- [ ] Negative-routing check run per the directory READMEs — in particular *"write the unit tests for this service"* must load neither skill nor subagent, and *"where are our test gaps"* must reach `e2e-and-coverage-engineer` rather than `author-test-plan`
 - [ ] Audit logging on in Linear
 
 > **Permission inheritance:** Claude inherits the connecting user's Linear permissions. Widen the Phase 4 scopes deliberately — a `Done` transition Claude can make is a `Done` transition Claude can make on the wrong issue.
@@ -93,6 +125,8 @@ For **Linear** in Claude Code's tool-permission settings, Phase 4 keeps the Phas
 | **Human** | QA Lead validates plan, prioritises critical flows, assigns test ownership |
 
 **Workflow:**
+
+> **Sub-steps 1.1–1.4 are one procedure, and the [`author-test-plan`](./skill-prompts/author-test-plan/SKILL.md) skill runs them as one** — fetch the sources over MCP rather than pasting, draft the nine sections, gap-check the draft against the source ACs and NFRs, resolve every Critical and High, **re-run the gap check against the revised draft**, then publish behind a confirm-then-`go` stop and read the section anchors back from the created Document rather than predicting them. The sub-steps below remain the definition of what it does and the paste-prompt path for teams that have not installed it. **It stops before 1.5:** it leaves every owner blank and never marks the Document approved — ownership and both signatures are the gate, not the skill's. It also refuses to publish while a Critical or High gap is open, whatever the reason offered; nothing downstream re-runs that check.
 
 **1.1 — Pull inputs.** In a Claude Code session with Linear MCP enabled, fetch the Phase 1 PRD Document and the Phase 2 architecture/ADRs by URL. **Do not paste** — let Claude read via MCP so trace stays clean.
 
@@ -131,7 +165,9 @@ For **Linear** in Claude Code's tool-permission settings, Phase 4 keeps the Phas
 
 **2.4 — CI enforcement.** The test runner's own coverage threshold (`coverage.thresholds` in Vitest/Jest, `--cov-fail-under` in pytest, the JaCoCo check rule in JUnit projects) fails the CI job below 80% on **new** code per PR. Drop in coverage on existing code is permitted but logged; concentrated drop > 5% triggers a `tech-debt` ticket. The coverage report is published as a CI artefact — there is no hosted dashboard to check.
 
-**2.5 — Sprint-end coverage audit.** Each sprint close, the QA Lead runs the [`test-coverage-gap-analysis`](./PROMPTS.md#test-coverage-gap-analysis) prompt against the changed modules. Gaps become Linear issues labelled `phase:qa` + `coverage-gap`, scheduled for the next cycle.
+**2.5 — Sprint-end coverage audit.** Each sprint close, the QA Lead runs the [`test-coverage-gap-analysis`](./PROMPTS.md#test-coverage-gap-analysis) prompt against the changed modules. Gaps become Linear issues labelled `phase:qa` + `coverage-gap`, scheduled for the next cycle. Teams that installed the Phase 4 artifacts run this as [`e2e-and-coverage-engineer`](./subagent-prompts/e2e-and-coverage-engineer.md)'s audit flow instead: it reads the **real coverage artefact** produced by the 2.4 CI step and refuses to report a percentage it did not read from that file, weights gaps by risk rather than by percentage, and names config getters and generated code as *intentionally not covered* rather than as gaps. It produces the filing-ready list; **a human files it** — the agent makes no Linear write.
+
+> **Steps 2.2 and 2.3 stay with the code and its author.** Unit tests ship in the same commit as the implementation, written by whoever wrote it — that is Phase 3's [`frontend-engineer` / `backend-engineer`](../03-development/subagent-prompts/README.md) territory, and all four Phase 4 helpers refuse a unit or integration test by name. `e2e-and-coverage-engineer` enters this step only at 2.5, on code that already shipped.
 
 **Coding standard:** AI-generated tests must be reviewed by a human. Tests that always pass are worse than no tests.
 
@@ -189,6 +225,8 @@ For **Linear** in Claude Code's tool-permission settings, Phase 4 keeps the Phas
 
 **4.5 — Debug failures with Claude Code.** When a test fails, run the [`playwright-failure-debug`](./PROMPTS.md#playwright-failure-debug) prompt with the trace file path. Claude reads the trace, identifies the divergence, and proposes a fix to either the test or the code under test.
 
+> **[`e2e-and-coverage-engineer`](./subagent-prompts/e2e-and-coverage-engineer.md) owns 4.2 and 4.5** — it authors the spec under the repo's E2E directory to the 4.2 rules and, given the `trace.zip`, classifies a failing run explicitly as **app bug / test bug / environment / flake** with the trace evidence for the classification it chose and against the nearest one it rejected. Three boundaries the sub-steps above assume and the agent enforces. It **writes test files only**: an app bug is written up with the trace evidence and handed back — never patched to make the test green, and never worked around by adding a `data-testid` to the component. It **will not diagnose without the trace**; a failure reasoned from CI stdout alone produces a confident, well-argued fix at the wrong layer, so a missing or empty trace is a stop and a re-run request. And `.skip` is never its remedy — the 4.4 quarantine is a tracking issue **somebody else files**, because the agent makes no Linear write.
+
 **Escalation:** If flakiness exceeds 2% globally after hardening, evaluate an AI-native E2E platform (Momentic, QA.tech) for self-healing locators. See the [Phase 4 Tools Evaluation](../../docs/tools-evaluation/4.TestingQA_Phase_Tools.md).
 
 ---
@@ -239,6 +277,8 @@ For **Linear** in Claude Code's tool-permission settings, Phase 4 keeps the Phas
 
 **6.4 — Wire to release-candidate gate.** Phase 4 Gate 3 fails the release candidate if p95 / p99 / error rate / concurrent-user capacity fall below NFR. The decision belongs to the Tech Lead, not the script — a load test failure may be the test, not the code.
 
+> **[`load-test-engineer`](./subagent-prompts/load-test-engineer.md) owns 6.1 and the run → read → tune loop whose output 6.4 is decided on** — endpoints taken from the frozen API spec, the journey walked in order with think time, `thresholds` wired to the NFR numbers **verbatim**, `check()` on status *and* response body (a fast `200` carrying an error body is a failure latency percentiles hide completely), and the **real** run summary pasted rather than described. It **refuses to start** without both inputs: every target cited to where it is written down, and the 6.2 traffic model supplied by a human — a profile it inferred measures its own assumptions and is then quoted as if it measured the system. It does not choose or optimise its own target: a missed target comes back with the slowest journey step named and **no fix attempted**, and a request to relax a threshold before the gate is refused with the target restated against its source. Against an environment nobody has declared performance-matched to production (6.3), its verdict is `PASS WITHHELD — environment not declared performance-matched`, with every measured number still reported. The 6.4 decision is the Tech Lead's, made on that output.
+
 **6.5 — Distributed testing (optional).** Grafana Cloud k6 from $29/month for multi-region load. Add when local k6 cannot generate enough load or geographic distribution matters (CDN, latency-sensitive APIs).
 
 ---
@@ -272,7 +312,7 @@ Every bug enters through one queue: the Linear `Bug Triage` saved view. Nothing 
    - **Label.** Add `phase:qa`, `severity:S0/S1/S2/S3`.
    - **Set fix urgency.** S0 → fix immediately; S1 → this cycle; S2 → next cycle; S3 → backlog. An S0 also needs a human escalation to the on-call channel — nothing pages anyone off the back of a Linear label.
 
-**7.5 — Structure the contested calls with the triage prompt.** Where severity is arguable — partial degradation, a workaround that technically exists but nobody would find, a small report count on a revenue path — run the [`bug-triage`](./PROMPTS.md#bug-triage--severity-assignment) prompt to structure the impact assessment. The QA Lead still owns the decision.
+**7.5 — Structure the contested calls with the triage prompt.** Where severity is arguable — partial degradation, a workaround that technically exists but nobody would find, a small report count on a revenue path — run the [`bug-triage`](./PROMPTS.md#bug-triage--severity-assignment) prompt to structure the impact assessment. The QA Lead still owns the decision. **No Phase 4 helper covers this step, deliberately** — [`reproduce-and-diagnose-bug`](./skill-prompts/reproduce-and-diagnose-bug/SKILL.md) refuses to assign or argue a severity on an untriaged bug, because severity is a business-impact call against revenue, release dates and sprint priorities, none of which an agent can see and all of which get invented if it tries. The prompt structures the argument; it does not make it.
 
 #### Bug severity scale
 
@@ -303,6 +343,8 @@ Every bug enters through one queue: the Linear `Bug Triage` saved view. Nothing 
 **8.3 — Fix.** Run the [`debugging`](./PROMPTS.md#debugging-bug-investigation) prompt. Claude reads the relevant code paths, traces data flow, proposes a targeted fix and states its blast radius.
 
 **8.4 — Add the regression test.** The failing test from 8.2 now passes — keep it. **Every bug fix PR includes the regression test in the same diff.** Tests added later drift; tests in the same commit as the fix do not.
+
+> **[`reproduce-and-diagnose-bug`](./skill-prompts/reproduce-and-diagnose-bug/SKILL.md) runs 8.2–8.4 as one ordered procedure, plus 8.7's seed** — it picks the cheapest reliable layer and says why (a bug reproducible at the unit layer never becomes an E2E test), writes the failing test named `regression: ENG-XXX · <symptom>`, **runs it and watches it fail for the right reason** quoting the actual failure message, then ranks two or three root causes against that evidence and states the blast radius before anyone writes the fix. Its entry condition is a stack trace **or** a deterministic reproduction — nothing else; missing report counts or user segmentation are normal on a human-reported bug and are not a reason to stop. It **hands the fix over rather than applying it**, so 8.3 stays with the developer or a Phase 3 specialist: the test it wrote is the acceptance criterion for that change, and an author holding both ends has no acceptance criterion left. It makes **no Linear write** — 8.1's transition and self-assignment stay with `linear-task-agent`, and it will not assign or argue a severity, which is Step 7.4's human call. The 8.7 post-mortem comes back **unposted**: a post-mortem is written after the fix merges with its regression test in the same diff, and everything this procedure produces is written before that.
 
 **8.5 — Open the PR through the Phase 3 review gate.** Title: `[ENG-XXX] Fix <bug summary>`. Body: `Closes ENG-XXX` plus a short post-mortem (root cause, fix, regression test, prevention idea). Phase 3 Step 4 governs the review.
 
@@ -424,11 +466,12 @@ Four explicit gates ensure that **no AI-triaged bug or AI-generated test reaches
 | **AI tests that always pass** — Claude generates `expect(result).toBeDefined()` style assertions that look like tests but assert nothing | Step 2.3 mandates line-by-line review. CodeRabbit flags trivially-true assertions in 80%+ of cases. Sprint-end audit (Step 2.5) re-checks via the coverage-gap prompt. |
 | **AI tests that mock the database in integration tests** — most common AI mistake on integration tests | Step 3.2 — reject these tests at PR review. Testcontainers must be running for the integration suite; the test must hit a real DB. |
 | **Production bugs are found only when someone reports them** — there is no automated error feed, so a silent failure can run for days before anyone files it | Step 7.1 makes Linear the single intake channel and Step 7.4 a daily human gate, so nothing reported is lost. The gap is *detection*, not tracking: re-baseline defect escape rate (see [QUALITY-GATES.md → Metrics to Track](./QUALITY-GATES.md#metrics-to-track)) — a falling number may mean fewer reports, not fewer bugs. |
-| **Regression tests committed in a follow-up PR (and forgotten)** — the bug recurs | Step 8.4 / 8.5 — the regression test ships in the same diff as the fix. Reviewers reject fix PRs without the regression test. |
-| **Flaky E2E tests merged with `.skip` and a TODO** — flake decay | Step 4.4 — quarantine via a tracking issue (`flaky-test` label), never `.skip` without that issue. The flake quarantine cannot exceed two cycles before fix-or-delete. |
+| **Regression tests committed in a follow-up PR (and forgotten)** — the bug recurs | Step 8.4 / 8.5 — the regression test ships in the same diff as the fix. Reviewers reject fix PRs without the regression test. [`reproduce-and-diagnose-bug`](./skill-prompts/reproduce-and-diagnose-bug/SKILL.md) enforces the ordering upstream of the reviewer: it writes the test first, watches it fail for the right reason, hands the fix over, and refuses *"just fix it and I'll add the test in a follow-up"* — a test written against a fix that already works proves the fix exists, not that the bug is caught. |
+| **Flaky E2E tests merged with `.skip` and a TODO** — flake decay | Step 4.4 — quarantine via a tracking issue (`flaky-test` label), never `.skip` without that issue. The flake quarantine cannot exceed two cycles before fix-or-delete. [`e2e-and-coverage-engineer`](./subagent-prompts/e2e-and-coverage-engineer.md) refuses `.skip` as a remedy outright, escalates rather than re-quarantining a test flaky for more than two cycles, and will not reclassify an app bug as a flake because it passed on retry — intermittent is what a race condition in production looks like from the outside. |
 | **Production-bug PRs auto-closing the wrong Linear issue** — wrong identifier in the title | Phase 3 Step 4.5's sanity check carries over. Bugs especially: the triaged Linear issue and the developer's PR must reference the same identifier. The `[ENG-XXX]` title rule is non-negotiable. |
 | **Linear comment spam on bug issues** — the triage thread drowns in progress narration | Convention: the QA Lead posts one triage comment; the developer posts one fix comment on PR open; QA posts one verification comment. Do not narrate progress on bug issues — the PR is the narrative. |
-| **Load tests pass against an under-provisioned staging environment** — green tests, red production | Step 6.3 — staging must be performance-matched to production for load tests, not the standard staging. Provision and tear down for the run. |
+| **Load tests pass against an under-provisioned staging environment** — green tests, red production | Step 6.3 — staging must be performance-matched to production for load tests, not the standard staging. Provision and tear down for the run. [`load-test-engineer`](./subagent-prompts/load-test-engineer.md) is the installed backstop: with no declaration that the environment matches production in instance class, replica count, datastore tier and network path, its verdict is `PASS WITHHELD`, never PASS. |
+| **`{{PERF_TEST_ENV}}` filled with the ordinary staging URL** — the backstop above is disarmed at install time and the install still looks correct | The fill is the Step 6.3 performance-matched environment, not the environment the E2E suite targets — the two are different values and the Phase 4 [`subagent-prompts/README.md`](./subagent-prompts/README.md) flags this as the fill not to weaken. Wrong here, the agent reports a genuine PASS on an under-provisioned run and nothing downstream contradicts it, so treat the value as a reviewed change and re-run the `PASS WITHHELD` smoke test whenever it moves. |
 
 ---
 
